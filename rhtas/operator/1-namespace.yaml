@@ -12,3 +12,8 @@ metadata:
     pod-security.kubernetes.io/warn-version: latest
     security.openshift.io/scc.podSecurityLabelSync: "true"
   name: openshift-rhtas-operator
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trusted-artifact-signer

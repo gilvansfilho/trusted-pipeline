@@ -1,0 +1,12 @@
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: tssc-tas-rekor-bucket
+  namespace: trusted-artifact-signer
+  labels:
+    app: tssc-tas-rekor
+spec:
+  additionalConfig:
+    bucketclass: noobaa-default-bucket-class
+  generateBucketName: tssc-tas-rekor-bucket
+  storageClassName: openshift-storage.noobaa.io

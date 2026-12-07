@@ -95,7 +95,7 @@ spec:
     useServiceCa: true
   oidc:
     # AJUSTAR - CLUSTER DOMAIN e REALM DO RHTPA
-    issuerUrl: https://tssc-rhbk.${CLUSTER_DOMAIN}/realms/tssc-tpa
+    issuerUrl: https://tssc-rhbk.${CLUSTER_DOMAIN}/realms/tssc
     uiScope: openid
     loadUser: true
     clients:
@@ -140,7 +140,6 @@ spec:
         secretKeyRef:
           name: postgresql-credentials
           key: db.password
-
   createDatabase:
     name:
       valueFrom:
@@ -169,11 +168,10 @@ spec:
         secretKeyRef:
           name: postgresql-admin-credentials
           key: db.password
-
   storage:
     type: s3
-    # from bucket config map - bucket host
-    region: "https://${TPA_BUCKET_HOST}.${CLUSTER_DOMAIN}:${TPA_BUCKET_PORT}"
+    # from bucket config map - bucket host or nooba
+    region: https://${TPA_BUCKET_HOST}:${TPA_BUCKET_PORT}
     # from bucket config map - bucket name
     bucket: ${TPA_BUCKET_NAME}
     accessKey:

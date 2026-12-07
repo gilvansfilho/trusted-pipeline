@@ -28,10 +28,6 @@ Required options:
 
 Optional options:
   --namespace NAMESPACE          Namespace for the application (used in redirect URIs)
-  --sso-frontend-url URL         External URL for Keycloak (if different from internal)
-  --cli-client-secret SECRET     CLI service account secret (auto-generated if not provided)
-  --testing-manager-secret SEC   Testing-manager service account secret (auto-generated if not provided)
-  --testing-user-secret SECRET   Testing-user service account secret (auto-generated if not provided)
   --show-secrets                 Display auto-generated secrets in stdout (insecure, for debugging only)
   --help                         Display this help message
 
@@ -78,22 +74,22 @@ while [[ $# -gt 0 ]]; do
       NAMESPACE="$2"
       shift 2
       ;;
-    --sso-frontend-url)
-      SSO_FRONTEND_URL="$2"
-      shift 2
-      ;;
-    --cli-client-secret)
-      CLI_CLIENT_SECRET="$2"
-      shift 2
-      ;;
-    --testing-manager-secret)
-      TESTING_MANAGER_SECRET="$2"
-      shift 2
-      ;;
-    --testing-user-secret)
-      TESTING_USER_SECRET="$2"
-      shift 2
-      ;;
+#    --sso-frontend-url)
+#      SSO_FRONTEND_URL="$2"
+#      shift 2
+#      ;;
+#    --cli-client-secret)
+#      TPA_CLI_CLIENT_SECRET="$2"
+#      shift 2
+#      ;;
+#    --testing-manager-secret)
+#      TESTING_MANAGER_SECRET="$2"
+#      shift 2
+#      ;;
+#    --testing-user-secret)
+#      TESTING_USER_SECRET="$2"
+#      shift 2
+#      ;;
     --realm)
       REALM="$2"
       shift 2
@@ -119,7 +115,7 @@ NAMESPACE="${NAMESPACE:-}"
 SSO_FRONTEND_URL="${SSO_FRONTEND_URL:-}"
 TRUSTED_ADMIN_USERNAME="${TRUSTED_ADMIN_USERNAME:-admin}"
 TRUSTED_ADMIN_PASSWORD="${TRUSTED_ADMIN_PASSWORD:-admin123456}"
-CLI_CLIENT_SECRET="${CLI_CLIENT_SECRET:-}"
+TPA_CLI_CLIENT_SECRET="${TPA_CLI_CLIENT_SECRET:-}"
 TESTING_MANAGER_SECRET="${TESTING_MANAGER_SECRET:-}"
 TESTING_USER_SECRET="${TESTING_USER_SECRET:-}"
 SHOW_SECRETS="${SHOW_SECRETS:-false}"
@@ -153,13 +149,13 @@ fi
 SECRET_OUTPUT="/tmp/keycloak-secrets-$$.txt"
 
 # Auto-generate secure secrets if not provided
-if [[ -z "$CLI_CLIENT_SECRET" ]]; then
-  CLI_CLIENT_SECRET=$(openssl rand -hex 32)
-  echo "CLI_CLIENT_SECRET=$CLI_CLIENT_SECRET" >> "$SECRET_OUTPUT"
+if [[ -z "$TPA_CLI_CLIENT_SECRET" ]]; then
+  TPA_CLI_CLIENT_SECRET=$(openssl rand -hex 32)
+  echo "TPA_CLI_CLIENT_SECRET=$TPA_CLI_CLIENT_SECRET" >> "$SECRET_OUTPUT"
   if [[ "$SHOW_SECRETS" == "true" ]]; then
-    echo "Generated CLI_CLIENT_SECRET: $CLI_CLIENT_SECRET"
+    echo "Generated TPA_CLI_CLIENT_SECRET: $TPA_CLI_CLIENT_SECRET"
   else
-    echo "Generated CLI_CLIENT_SECRET (saved securely)"
+    echo "Generated TPA_CLI_CLIENT_SECRET (saved securely)"
   fi
 fi
 
@@ -256,15 +252,25 @@ for i in read:document create:document update:document delete:document; do
   fi
 done
 
-# Create frontend client (public client)
+# Create tpa frontend client (public client)
 ID=$(kcadm get clients -r "$REALM" --query exact=true --query "clientId=tssc-tpa-frontend" --fields id --format csv --noquotes)
 CLIENT_OPTS=()
-CLIENT_OPTS+=(-s "redirectUris=[\"https://server-${NAMESPACE}.${BASE_HOSTNAME}\",\"https://server-${NAMESPACE}.${BASE_HOSTNAME}/*\"]")
+CLIENT_OPTS+=(-s "redirectUris=[\"https://server-${NAMESPACE}-tpa.${BASE_HOSTNAME}\",\"https://server-${NAMESPACE}-tpa.${BASE_HOSTNAME}/*\"]")
 if [[ -n "$ID" ]]; then
   kcadm delete "clients/${ID}" -r "$REALM"
   kcadm create clients -r "$REALM" -f "${INIT_DATA}/client-frontend.json" "${CLIENT_OPTS[@]}"
 else
   kcadm create clients -r "$REALM" -f "${INIT_DATA}/client-frontend.json" "${CLIENT_OPTS[@]}"
+fi
+
+# TODO - Create TAS client
+ID=$(kcadm get clients -r "$REALM" --query exact=true --query "clientId=tssc-tas" --fields id --format csv --noquotes)
+CLIENT_OPTS=()
+if [[ -n "$ID" ]]; then
+  kcadm delete "clients/${ID}" -r "$REALM"
+  kcadm create clients -r "$REALM" -f "${INIT_DATA}/client-tssc-tas.json" #"${CLIENT_OPTS[@]}"
+else
+  kcadm create clients -r "$REALM" -f "${INIT_DATA}/client-tssc-tas.json" #"${CLIENT_OPTS[@]}"
 fi
 
 # Create service account clients
@@ -281,7 +287,7 @@ for client in tssc-tpa-cli testing-manager testing-user; do
   ID=$(kcadm get clients -r "$REALM" --query exact=true --query "clientId=${client}" --fields id --format csv --noquotes)
   if [ "${client}" == "tssc-tpa-cli" ]; then
     kcadm add-roles -r "$REALM" --uusername service-account-${client} --rolename "tpa-admin"
-    kcadm update "clients/${ID}" -r "$REALM" -s "secret=${CLI_CLIENT_SECRET}"
+    kcadm update "clients/${ID}" -r "$REALM" -s "secret=${TPA_CLI_CLIENT_SECRET}"
   fi
   if [ "${client}" == "testing-manager" ]; then
     kcadm add-roles -r "$REALM" --uusername service-account-${client} --rolename "tpa-manager"

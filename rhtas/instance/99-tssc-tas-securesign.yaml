@@ -1,0 +1,109 @@
+apiVersion: rhtas.redhat.com/v1
+kind: Securesign
+metadata:
+  name: tssc-securesign
+  labels:
+    app.kubernetes.io/instance: tssc-securesign
+    app.kubernetes.io/name: tssc-securesign
+    app.kubernetes.io/part-of: trusted-artifact-signer
+  namespace: trusted-artifact-signer
+spec:
+  fulcio:
+    config:
+      oidcIssuers:
+        - clientID: "trusted-artifact-signer"
+          issuer: "https://tssc-rhbk.${CLUSTER_DOMAIN}/realms/tssc"
+          issuerURL: "https://tssc-rhbk.${CLUSTER_DOMAIN}/realms/tssc"
+          type: "email"
+    ingress:
+      enabled: true
+    signer:
+      type: file
+      certificateChain:
+        certificateChainRef:
+          name: fulcio-custom-ca
+          key: cert
+      file:
+        privateKeyRef:
+          name: fulcio-custom-ca
+          key: private
+          
+
+  rekor:
+    replicas: 3
+    attestations:
+      enabled: true
+      url: "s3://${TAS_BUCKET_NAME}?region=${TAS_BUCKET_HOST}:${TAS_BUCKET_PORT}"
+      maxSize: "100Ki"
+      auth:
+        env:
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: rekor-s3-credentials
+              key: AWS_ACCESS_KEY_ID
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: rekor-s3-credentials
+              key: AWS_SECRET_ACCESS_KEY
+    ingress:
+      enabled: true
+
+  tsa:
+    ingress:
+      enabled: true
+    signer:
+      type: file
+      certificateChain:
+        certificateChainRef:
+          name: tsa-custom-cert
+          key: cert
+      file:
+        privateKeyRef:
+          name: tsa-custom-cert
+          key: private
+
+  tuf:
+    replicas: 3
+    pvc:
+      accessModes:
+      - ReadWriteMany
+      size: "250Mi"
+      storageClass: "${RHTAS_TUF_STORAGE_CLASS}"
+      retain: true
+    ingress:
+      enabled: true
+
+  trillian:
+    database:
+      create: false
+      provider: postgresql
+      uri: "postgresql://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)"
+    auth:
+      env:
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: trillian-db-credentials
+              key: postgresql-host
+        - name: DB_PORT
+          valueFrom:
+            secretKeyRef:
+              name: trillian-db-credentials
+              key: postgresql-port
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: trillian-db-credentials
+              key: postgresql-user
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: trillian-db-credentials
+              key: postgresql-password
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: trillian-db-credentials
+              key: postgresql-database
