@@ -59,9 +59,11 @@ envsubst < rhbk\instance\2-tssc-rhbk-instance.yaml | oc apply -f -
 
 ### Criar e preparar o realm da stack de TSSC
 
-Fonte: https://github.com/guacsec/trustify/blob/main/docs/book/modules/admin/pages/infrastructure.adoc#_keycloak_config_script (Adaptado para esse laboratório)
+> [!IMPORTANT]  
+> Fonte: https://github.com/guacsec/trustify/blob/main/docs/book/modules/admin/pages/infrastructure.adoc#_keycloak_config_script (Adaptado para esse laboratório)
 
-**ATENÇÃO** Atualize a variável `RHBK_KCADM_PATH` com o valor correspondente em sua máquina / estação de trabalho
+> [!WARNING]  
+> Atualize a variável `RHBK_KCADM_PATH` com o valor correspondente em sua máquina / estação de trabalho
 
 ```
 RHBK_KEYCLOAK_ADMIN_USERNAME=$(oc get secret keycloak-initial-admin -n tssc-rhbk -o jsonpath='{.data.username}' | base64 --decode)
