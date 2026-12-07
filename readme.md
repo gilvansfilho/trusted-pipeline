@@ -176,6 +176,8 @@ TOKEN=$(curl -s -X POST "$TOKEN_EP" \
 
 curl -X POST ${TPA_SERVER_URL}/api/v3/sbom?id=test-sbom  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" --data-binary @./rhtpa/artifacts/test-sbom.json
 ```
+> [!NOTE]  
+> Atualiza o `client_secret` no comando de obtenção de token. Você deve utilizar o cliente `tssc-tpa-cli`.
 
 > [!WARNING]  
 > Não prossiga caso ocorram erros para enviar o arquivo SBOM de exemplo.
@@ -278,15 +280,12 @@ envsubst < rhtas/instance/3-tssc-tas-storage-credentials.yaml | oc apply -f -
 #### Deploy do SecureSign
 
 ```
-envsubst < rhtas/instance/99-tssc-tas-securesign.yaml | oc apply -f -
+envsubst < rhtas/instance/4-tssc-tas-securesign.yaml | oc apply -f -
 ```
 
 ### Validação do RHTAS 
 
 ```
-# Log in and switch to your RHTAS project (if on OpenShift)
-oc project trusted-artifact-signer
-
 # Export service configuration
 export TUF_URL=$(oc get tuf -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
 export COSIGN_OIDC_CLIENT_ID="trusted-artifact-signer"
@@ -295,11 +294,123 @@ export ROOT_CHECKSUM=$(curl -s "$TUF_URL/1.root.json" | sha256sum | awk '{print 
 
 # Initialize TUF root
 cosign initialize --mirror "$TUF_URL" --root "$TUF_URL/1.root.json" --root-checksum "$ROOT_CHECKSUM"
+```
+> [!IMPORTANT]  
+> As configurações realizadas acima serão utilizadas para validação de assinatura tanto de commits quanto de imagem. Garanta que as variáveis acima foram corretamentas definidas antes de prosseguir.
 
+
+#### Assinar um commit do git
+
+> [!IMPORTANT]  
+> Serão necessárias as ferramentas `cosign`, `gitsign` e `git`
+> Fonte: https://docs.redhat.com/pt-br/documentation/red_hat_trusted_artifact_signer/1.5/secure-signing_and_verifying_commits_by_using_gitsign_from_the_command_line_interface
+
+Crie um repositório git local para tester
+```
+cd ..
+mkdir repo-test
+cd repo-test
+git init
+```
+
+Configure o git, no repo local, para realizar assinatura do commit
+```
+git config --local commit.gpgsign true
+git config --local tag.gpgsign true
+git config --local gpg.x509.program gitsign
+git config --local gpg.format x509
+git config --local gitsign.clientID trusted-artifact-signer
+```
+
+Crie e commit um arquivo. O navegador será aberto para autenticação com o RHBK.
+```
+echo tssc > tssc.ok
+git add .
+git commit -S -m "Test of a signed commit"
+```
+
+Sete as variáveis com e-mail do responsável pelo commit e issuer url do RHBK:
+```
+SIGNING_EMAIL_ADDR=tpa-admin@example.com 
+OIDC_ISSUER_URL="https://$(oc get route -n tssc-rhbk -o yaml -l app=keycloak -o json | jq -r '.items[0].spec.host')/realms/tssc" 
+```
+
+Realize a validação de que o commit foi assinado:
+```
+gitsign initialize --mirror "$TUF_URL" --root "$TUF_URL/root.json"
+gitsign verify --certificate-identity=$SIGNING_EMAIL_ADDR --certificate-oidc-issuer=$OIDC_ISSUER_URL HEAD
 ```
 
 > [!IMPORTANT]  
-> Não prossiga caso ocorram erros para realizar as assinaturas.
+> Altere SIGNING_EMAIL_ADDR pelo e-mail do usuário do RHBK utilizado no commit.
+
+> [!IMPORTANT]  
+> Não prossiga caso ocorram erros para realizar a assinatura.
+
+O resultado deverá ser similar ao abaixo:
+
+```
+tlog index: 0
+gitsign: Signature made using certificate ID 0xab04894370ed713edb18197581a98fc454af2b74 | CN=Fulcio Intermediate CA,O=Red Hat Consulting,C=BR
+gitsign: Good signature from [tpa-admin@example.com](https://tssc-rhbk.apps.cluster-52k9v.dyn.redhatworkshops.io/realms/tssc)
+Validated Git signature: true
+Validated Rekor entry: true
+Validated Certificate claims: true
+```
+
+#### Assinar uma imagem
+
+> [!IMPORTANT]  
+> Serão necessárias as ferramentas `cosign`, `rekor-cli` e `podman`
+> Fonte: https://docs.redhat.com/pt-br/documentation/red_hat_trusted_artifact_signer/1.5/secure-signing_and_verifying_containers_by_using_cosign_from_the_command_line_interface
+
+Crie e faça o push de uma imagem de container
+```
+echo "FROM scratch" > ./tmp.Dockerfile
+podman build . -f ./tmp.Dockerfile -t ttl.sh/rhtas/test-image:1h
+podman push ttl.sh/rhtas/test-image:1h
+```
+
+Assine a Imagem. O navegador será aberto para autenticação com o RHBK.
+```
+cosign sign --oidc-client-id trusted-artifact-signer ttl.sh/rhtas/test-image:1h
+```
+
+Remova o arquivo temporário
+```
+rm ./tmp.Dockerfile
+```
+
+Sete as variáveis com e-mail do responsável pela assinatura e issuer url do RHBK:
+```
+SIGNING_EMAIL_ADDR=tpa-admin@example.com 
+OIDC_ISSUER_URL="https://$(oc get route -n tssc-rhbk -o yaml -l app=keycloak -o json | jq -r '.items[0].spec.host')/realms/tssc" 
+```
+
+Verifique a imagem assinada
+```
+cosign verify --certificate-identity=SIGNING_EMAIL_ADDR --certificate-oidc-issuer=OIDC_ISSUER_URL test-image:1h
+```
+
+> [!IMPORTANT]  
+> Altere SIGNING_EMAIL_ADDR pelo e-mail do usuário do RHBK utilizado no commit.
+
+> [!IMPORTANT]  
+> Não prossiga caso ocorram erros para realizar a assinatura.
+
+O resultado deverá ser similar ao abaixo:
+
+```
+COMPLETAR
+```
+
+Consulte o rekor log:
+```
+export REKOR_URL=$(oc get rekor -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
+rekor-cli get --log-index 0 --rekor_server $REKOR_URL --format json | jq
+rekor-cli get --log-index 1 --rekor_server $REKOR_URL --format json | jq
+rekor-cli search --email $SIGNING_EMAIL_ADDR --rekor_server $REKOR_URL --format json | jq
+```
 
 ## Instalação do Red Hat Openshift Pipelines Operator
 

@@ -27,7 +27,16 @@ spec:
         privateKeyRef:
           name: fulcio-custom-ca
           key: private
-          
+
+  ctlog:
+    logs:
+      - active: true
+        prefix: trusted-artifact-signer
+        signer:
+          type: file  
+        rootCerts:
+          - key: cert
+            name: fulcio-custom-ca        
 
   rekor:
     replicas: 3
